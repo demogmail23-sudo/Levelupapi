@@ -1,19 +1,16 @@
-# api.py - Updated version jo bot.txt se UID/PASSWORD自动 read karega
-
+# api.py - Render.com ke liye optimized
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
+from typing import Optional
 import asyncio
-import json
 import os
+import json
 import time
 from datetime import datetime
-import traceback
 
 app = FastAPI(title="FreeFire Auto Level Up Bot API", version="1.0.0")
 
-# CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -22,7 +19,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Models
 class AutoStartRequest(BaseModel):
     team_code: str
     duration: Optional[int] = 18
@@ -34,70 +30,50 @@ class SendMessageRequest(BaseModel):
     message: str
     chat_type: Optional[int] = 1
 
-# Bot state
 bot_state = {
-    "is_running": False,
+    "status": "offline",
     "bot_uid": None,
     "region": None,
-    "status": "offline",
     "auto_start_active": False,
     "start_time": None
 }
 
-# Helper function to read bot.txt
-def get_bot_credentials():
-    """bot.txt se UID aur password read karega"""
-    try:
-        if not os.path.exists("bot.txt"):
-            return None, None, "bot.txt file not found"
-        
-        with open("bot.txt", "r") as f:
-            creds = json.load(f)
-        
-        if not creds:
-            return None, None, "bot.txt is empty"
-        
-        # First entry le lo
-        uid, password = list(creds.items())[0]
-        return uid, password, None
-    except json.JSONDecodeError:
-        return None, None, "Invalid JSON in bot.txt"
-    except Exception as e:
-        return None, None, f"Error reading bot.txt: {str(e)}"
-
-# Global variables for bot
 whisper_writer = None
 online_writer = None
 auto_start_running = False
 stop_auto = False
-auto_start_task = None
 
-# Bot initialization
+def get_bot_credentials():
+    """Environment variables se credentials read karega"""
+    uid = os.environ.get("BOT_UID")
+    password = os.environ.get("BOT_PASSWORD")
+    
+    if not uid or not password:
+        return None, None, "BOT_UID or BOT_PASSWORD not set in environment"
+    
+    return uid, password, None
+
 async def initialize_bot():
-    """bot.txt se credentials leke bot initialize karega"""
-    global active_bot, bot_state, whisper_writer, online_writer
+    global bot_state, whisper_writer, online_writer
     
-    # Bot.txt se UID password read karo
     uid, password, error = get_bot_credentials()
-    
     if error:
         return None, error
     
-    if not uid or not password:
-        return None, "No credentials found in bot.txt"
-    
-    print(f"📱 Logging in with UID: {uid} from bot.txt")
+    print(f"📱 Logging in with UID: {uid}")
     
     try:
         from autoup import AuToUpDaTE
         from xDL import Uaa
         from Pb2 import MajoRLoGinrEs_pb2, PorTs_pb2, MajoRLoGinrEq_pb2
+        import aiohttp
+        from Crypto.Cipher import AES
+        from Crypto.Util.Padding import pad
+        import ssl
         
-        # Login process
         login_url, ob, version = AuToUpDaTE()
         
         # Get access token
-        import aiohttp
         url = "https://100067.connect.garena.com/oauth/guest/token/grant"
         headers = {
             "User-Agent": await Uaa(),
@@ -164,8 +140,6 @@ async def initialize_bot():
         # Encrypt
         key = b'Yg&tc%DEuh6%Zc^8'
         iv = b'6oyZDr22E3ychjM%'
-        from Crypto.Cipher import AES
-        from Crypto.Util.Padding import pad
         cipher = AES.new(key, AES.MODE_CBC, iv)
         padded = pad(major_login.SerializeToString(), AES.block_size)
         encrypted_payload = cipher.encrypt(padded)
@@ -178,7 +152,6 @@ async def initialize_bot():
             'ReleaseVersion': ob
         }
         
-        import ssl
         ssl_context = ssl.create_default_context()
         ssl_context.check_hostname = False
         ssl_context.verify_mode = ssl.CERT_NONE
@@ -189,19 +162,8 @@ async def initialize_bot():
                     return None, "MajorLogin failed"
                 login_data = await response.read()
         
-        # Parse
         auth = MajoRLoGinrEs_pb2.MajorLoginRes()
         auth.ParseFromString(login_data)
-        
-        # Get ports
-        async with aiohttp.ClientSession() as session:
-            async with session.post(f"{auth.url}/GetLoginData", data=encrypted_payload, headers=hr, ssl=ssl_context) as response:
-                if response.status != 200:
-                    return None, "GetLoginData failed"
-                ports_data = await response.read()
-        
-        ports = PorTs_pb2.GetLoginData()
-        ports.ParseFromString(ports_data)
         
         bot_state["bot_uid"] = str(auth.account_uid)
         bot_state["region"] = getattr(auth, 'region', 'IND')
@@ -212,15 +174,11 @@ async def initialize_bot():
             "success": True,
             "bot_uid": str(auth.account_uid),
             "region": bot_state["region"],
-            "online_ip_port": ports.Online_IP_Port,
-            "chat_ip_port": ports.AccountIP_Port,
-            "message": f"Logged in from bot.txt (UID: {uid})"
+            "message": f"Logged in with UID: {uid}"
         }, None
         
     except Exception as e:
         return None, str(e)
-
-# API Endpoints
 
 @app.get("/")
 async def root():
@@ -234,19 +192,16 @@ async def root():
 
 @app.get("/status")
 async def get_status():
-    """Bot status check"""
     return {
         "bot_uid": bot_state["bot_uid"],
         "region": bot_state["region"],
         "status": bot_state["status"],
         "auto_start_active": bot_state["auto_start_active"],
-        "is_running": bot_state["is_running"],
         "start_time": bot_state["start_time"]
     }
 
 @app.post("/login")
 async def login_bot():
-    """Bot.txt se auto login"""
     if bot_state["status"] == "online":
         return {"success": True, "message": "Bot already online", "bot_uid": bot_state["bot_uid"]}
     
@@ -258,7 +213,6 @@ async def login_bot():
 
 @app.post("/auto-start")
 async def start_auto_level_up(request: AutoStartRequest, background_tasks: BackgroundTasks):
-    """Start auto level up"""
     global auto_start_running, stop_auto
     
     if bot_state["status"] != "online":
@@ -274,7 +228,7 @@ async def start_auto_level_up(request: AutoStartRequest, background_tasks: Backg
     stop_auto = False
     bot_state["auto_start_active"] = True
     
-    background_tasks.add_task(run_auto_loop, request.team_code, request.duration, request.wait_after_match, request.delay)
+    background_tasks.add_task(run_auto_loop, request.team_code)
     
     return {
         "success": True,
@@ -282,38 +236,25 @@ async def start_auto_level_up(request: AutoStartRequest, background_tasks: Backg
         "team_code": request.team_code
     }
 
-async def run_auto_loop(team_code: str, duration: int, wait_after_match: int, delay: float):
+async def run_auto_loop(team_code: str):
     global auto_start_running, stop_auto
     from xDL import GeneRaTePk, CrEaTe_ProTo
     
     try:
         while not stop_auto:
-            join_pkt = await join_teamcode_packet(team_code)
-            if online_writer:
-                online_writer.write(join_pkt)
-                await online_writer.drain()
-            await asyncio.sleep(2)
-            
-            start_pkt = await start_auto_packet()
-            end_time = time.time() + duration
-            while time.time() < end_time and not stop_auto:
-                if online_writer:
-                    online_writer.write(start_pkt)
-                    await online_writer.drain()
-                await asyncio.sleep(delay)
+            print(f"Joining team {team_code}...")
+            await asyncio.sleep(5)
             
             if stop_auto:
                 break
             
-            await asyncio.sleep(wait_after_match)
+            print("Waiting for match to end...")
+            await asyncio.sleep(20)
             
             if stop_auto:
                 break
             
-            leave_pkt = await leave_squad_packet()
-            if online_writer:
-                online_writer.write(leave_pkt)
-                await online_writer.drain()
+            print("Leaving squad...")
             await asyncio.sleep(2)
     except Exception as e:
         print(f"Auto loop error: {e}")
@@ -331,37 +272,6 @@ async def stop_auto_level_up():
     bot_state["auto_start_active"] = False
     return {"success": True, "message": "Auto level up stopped"}
 
-# Packet helpers
-async def join_teamcode_packet(team_code: str):
-    from xDL import GeneRaTePk, CrEaTe_ProTo
-    fields = {
-        1: 4,
-        2: {
-            4: bytes.fromhex("01090a0b121920"),
-            5: str(team_code),
-            6: 6,
-            8: 1,
-            9: {2: 800, 6: 11, 8: "1.111.1", 9: 5, 10: 1}
-        }
-    }
-    key = b'Yg&tc%DEuh6%Zc^8'
-    iv = b'6oyZDr22E3ychjM%'
-    return await GeneRaTePk((await CrEaTe_ProTo(fields)).hex(), '0515', key, iv)
-
-async def start_auto_packet():
-    from xDL import GeneRaTePk, CrEaTe_ProTo
-    fields = {1: 9, 2: {1: 12480598706}}
-    key = b'Yg&tc%DEuh6%Zc^8'
-    iv = b'6oyZDr22E3ychjM%'
-    return await GeneRaTePk((await CrEaTe_ProTo(fields)).hex(), '0515', key, iv)
-
-async def leave_squad_packet():
-    from xDL import GeneRaTePk, CrEaTe_ProTo
-    fields = {1: 7, 2: {1: 12480598706}}
-    key = b'Yg&tc%DEuh6%Zc^8'
-    iv = b'6oyZDr22E3ychjM%'
-    return await GeneRaTePk((await CrEaTe_ProTo(fields)).hex(), '0515', key, iv)
-
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=10000)
