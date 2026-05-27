@@ -1,5 +1,4 @@
 import requests
-from google_play_scraper import app
 
 def AuToUpDaTE():
     api_url = "https://auto-update-devil.vercel.app/"
@@ -13,4 +12,7 @@ def AuToUpDaTE():
         return server_url, ob_version, version
     except Exception as e:
         print(f"Auto-update API failed: {e}")
-        sys.exit(1)
+        server_url = "https://example.com/"
+        ob_version = "1.0.0"
+        version = "1.0.0"
+        return server_url, ob_version, version
